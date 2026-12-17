@@ -430,6 +430,7 @@ void fts_gesture_recovery(struct i2c_client *client)
 *****************************************************************************/
 int fts_gesture_suspend(struct i2c_client *client)
 {
+    struct fts_ts_data *ts_data = i2c_get_clientdata(client);
     int ret;
     int i;
     u8 state;
@@ -451,20 +452,26 @@ int fts_gesture_suspend(struct i2c_client *client)
         fts_i2c_write_reg(client, 0xd8, 0xff);
         fts_i2c_write_reg(client, FTS_REG_GESTURE_EN, ENABLE);
         msleep(1);
-        fts_i2c_read_reg(client, FTS_REG_GESTURE_EN, &state);
-        if (state == ENABLE)
+        ret = fts_i2c_read_reg(client, FTS_REG_GESTURE_EN, &state);
+        if (ret >= 0 && state == ENABLE)
             break;
     }
 
-    if (state == DISABLE) {
+    if (i == 5) {
         FTS_ERROR("[GESTURE]Enter into gesture(suspend) failed!\n");
         fts_gesture_data.mode = DISABLE;
         return -EIO;
     }
 
-    ret = enable_irq_wake(client->irq);
-    if (ret) {
-        FTS_INFO("enable_irq_wake(irq:%d) failed", client->irq);
+    /* Own exactly one wake reference on the IRQ we actually requested. */
+    if (!ts_data->gesture_irq_wake) {
+        ret = enable_irq_wake(ts_data->irq);
+        if (ret) {
+            FTS_ERROR("enable_irq_wake(irq:%d) failed: %d", ts_data->irq, ret);
+            fts_i2c_write_reg(client, FTS_REG_GESTURE_EN, DISABLE);
+            return ret;
+        }
+        ts_data->gesture_irq_wake = true;
     }
 
     FTS_INFO("[GESTURE]Enter into gesture(suspend) successfully!");
@@ -481,11 +488,21 @@ int fts_gesture_suspend(struct i2c_client *client)
 *****************************************************************************/
 int fts_gesture_resume(struct i2c_client *client)
 {
+    struct fts_ts_data *ts_data = i2c_get_clientdata(client);
     int ret;
+    int wake_ret = 0;
     int i;
     u8 state;
 
     FTS_INFO("gesture resume...");
+    /* Normal (non-gesture) suspend never took a wake reference. */
+    if (ts_data->gesture_irq_wake) {
+        wake_ret = disable_irq_wake(ts_data->irq);
+        if (!wake_ret)
+            ts_data->gesture_irq_wake = false;
+        else
+            FTS_ERROR("disable_irq_wake(irq:%d) failed: %d", ts_data->irq, wake_ret);
+    }
 #if 0
     /* gesture not enable, return immediately */
     if (fts_gesture_data.mode == DISABLE) {
@@ -496,25 +513,20 @@ int fts_gesture_resume(struct i2c_client *client)
     for (i = 0; i < 5; i++) {
         fts_i2c_write_reg(client, FTS_REG_GESTURE_EN, DISABLE);
         msleep(1);
-        fts_i2c_read_reg(client, FTS_REG_GESTURE_EN, &state);
-        if (state == DISABLE)
+        ret = fts_i2c_read_reg(client, FTS_REG_GESTURE_EN, &state);
+        if (ret >= 0 && state == DISABLE)
             break;
     }
 
-    if (state == ENABLE) {
+    if (i == 5) {
         FTS_ERROR("[GESTURE]Clear gesture(resume) failed!\n");
         fts_gesture_data.mode = ENABLE;
         return -EIO;
     }
 
-    ret = disable_irq_wake(client->irq);
-    if (ret) {
-        FTS_INFO("disable_irq_wake(irq:%d) failed", client->irq);
-    }
-
     FTS_INFO("[GESTURE]resume from gesture successfully!");
     FTS_FUNC_EXIT();
-    return 0;
+    return wake_ret;
 }
 
 /*****************************************************************************

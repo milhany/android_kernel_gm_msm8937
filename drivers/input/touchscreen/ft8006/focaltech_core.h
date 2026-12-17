@@ -144,6 +144,7 @@ struct fts_ts_data {
     struct mutex report_mutex;
     int irq;
     bool suspended;
+    bool gesture_irq_wake;
     bool fw_loading;
     bool irq_disabled;
     /* multi-touch */

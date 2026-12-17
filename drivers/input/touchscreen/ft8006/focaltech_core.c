@@ -1595,7 +1595,15 @@ static int fts_ts_remove(struct i2c_client *client)
     unregister_early_suspend(&ts_data->early_suspend);
 #endif
 
-    free_irq(client->irq, ts_data);
+#if FTS_GESTURE_EN
+    if (ts_data->gesture_irq_wake) {
+        if (disable_irq_wake(ts_data->irq))
+            FTS_ERROR("failed to release gesture IRQ wake on removal");
+        else
+            ts_data->gesture_irq_wake = false;
+    }
+#endif
+    free_irq(ts_data->irq, ts_data);
     input_unregister_device(ts_data->input_dev);
 
     if (gpio_is_valid(ts_data->pdata->reset_gpio))

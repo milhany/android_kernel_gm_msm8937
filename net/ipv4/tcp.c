@@ -2300,6 +2300,10 @@ int tcp_disconnect(struct sock *sk, int flags)
 	__sk_dst_reset(sk);
 	dst_release(sk->sk_rx_dst);
 	sk->sk_rx_dst = NULL;
+	tp->bytes_acked = 0;
+	tp->bytes_received = 0;
+	tp->segs_in = 0;
+	tp->segs_out = 0;
 
 	WARN_ON(inet->inet_num && !icsk->icsk_bind_hash);
 
@@ -2757,6 +2761,12 @@ void tcp_get_info(const struct sock *sk, struct tcp_info *info)
 
 	rate = READ_ONCE(sk->sk_max_pacing_rate);
 	info->tcpi_max_pacing_rate = rate != ~0U ? rate : ~0ULL;
+
+	/* Snapshot real counters; existing tcp_info fields are lockless too. */
+	info->tcpi_bytes_acked = READ_ONCE(tp->bytes_acked);
+	info->tcpi_bytes_received = READ_ONCE(tp->bytes_received);
+	info->tcpi_segs_out = READ_ONCE(tp->segs_out);
+	info->tcpi_segs_in = READ_ONCE(tp->segs_in);
 
 	/*
 	* Expose reference count for socket.
